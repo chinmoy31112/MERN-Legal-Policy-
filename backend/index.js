@@ -1,9 +1,11 @@
+require("dotenv").config();
+const Document = require("./models/Document");
+const documentsRouter = require("./routes/document");
 const { analyzeDocument } = require("./services/api");
 const multer = require("multer");
 const { PDFParse } = require("pdf-parse");
 
 require("dns").setServers(["8.8.8.8", "1.1.1.1"]);
-require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -52,15 +54,19 @@ app.post("/api/analyze", upload.single("file"), async (req, res) => {
 
     try {
         const analysis = await analyzeDocument(text);
-        return res.json({
+        const savedDoc = await Document.create({
             fileName: req.file.originalname,
+            extractedText: text,
             analysis,
         });
+        return res.status(201).json(savedDoc);
     } catch (err) {
-        console.error("Gemini analysis error:", err.message);
-        return res.status(500).json({ error: "Failed to analyze document" });
+        console.error("Analysis/save error:", err.message);
+        return res.status(500).json({ error: "Failed to analyze and save document" });
     }
 });
+
+app.use("/api/documents", documentsRouter);
 
 const PORT = process.env.PORT || 5000;
 
