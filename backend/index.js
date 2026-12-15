@@ -1,3 +1,4 @@
+const { analyzeDocument } = require("./services/api");
 const multer = require("multer");
 const { PDFParse } = require("pdf-parse");
 
@@ -31,29 +32,33 @@ app.post("/api/analyze", upload.single("file"), async (req, res) => {
         return res.status(400).json({ error: "No PDF file uploaded" });
     }
 
+    let text = "";
     const parser = new PDFParse({ data: req.file.buffer });
     try {
         const result = await parser.getText();
-        const text = (result.text || "").trim();
-
-        if (!text) {
-            return res.status(400).json({
-                error: "No readable text found. Please upload a text-based PDF (not a scanned image).",
-            });
-        }
-
-        console.log(`--- Extracted from ${req.file.originalname} ---`);
-        console.log(text);
-
-        return res.json({
-            message: "Extracted",
-            length: text.length,
-        });
+        text = (result.text || "").trim();
     } catch (err) {
         console.error("PDF parse error:", err.message);
         return res.status(400).json({ error: "Failed to read PDF file" });
     } finally {
         await parser.destroy();
+    }
+
+    if (!text) {
+        return res.status(400).json({
+            error: "No readable text found. Please upload a text-based PDF (not a scanned image).",
+        });
+    }
+
+    try {
+        const analysis = await analyzeDocument(text);
+        return res.json({
+            fileName: req.file.originalname,
+            analysis,
+        });
+    } catch (err) {
+        console.error("Gemini analysis error:", err.message);
+        return res.status(500).json({ error: "Failed to analyze document" });
     }
 });
 
