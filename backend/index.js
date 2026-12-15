@@ -1,3 +1,7 @@
+const multer = require("multer");
+const { PDFParse } = require("pdf-parse");
+
+require("dns").setServers(["8.8.8.8", "1.1.1.1"]);
 require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
@@ -6,12 +10,67 @@ const cors = require("cors");
 const app = express();
 app.use(cors());
 app.use(express.json());
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype === "application/pdf") {
+            cb(null, true);
+        } else {
+            cb(new Error("Only PDF files are allowed"), false);
+        }
+    },
+});
 
 app.get("/", (req, res) => {
     res.send("OK");
 });
 
+app.post("/api/analyze", upload.single("file"), async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ error: "No PDF file uploaded" });
+    }
+
+    const parser = new PDFParse({ data: req.file.buffer });
+    try {
+        const result = await parser.getText();
+        const text = (result.text || "").trim();
+
+        if (!text) {
+            return res.status(400).json({
+                error: "No readable text found. Please upload a text-based PDF (not a scanned image).",
+            });
+        }
+
+        console.log(`--- Extracted from ${req.file.originalname} ---`);
+        console.log(text);
+
+        return res.json({
+            message: "Extracted",
+            length: text.length,
+        });
+    } catch (err) {
+        console.error("PDF parse error:", err.message);
+        return res.status(400).json({ error: "Failed to read PDF file" });
+    } finally {
+        await parser.destroy();
+    }
+});
+
 const PORT = process.env.PORT || 5000;
+
+app.use((err, req, res, next) => {
+    if (err instanceof multer.MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+            return res.status(400).json({ error: "File too large. Max size is 5 MB." });
+        }
+        return res.status(400).json({ error: err.message });
+    }
+    if (err) {
+        return res.status(400).json({ error: err.message });
+    }
+    next();
+});
 
 mongoose
     .connect(process.env.MONGO_URI)
